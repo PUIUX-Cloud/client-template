@@ -1,0 +1,32 @@
+{
+  "$schema": "https://puiux.com/schemas/puiux-config.v1.json",
+  "slug": "demo-client",
+  "stack": "laravel",
+  "pod": "corporate",
+  "pipelineVersion": "1.0",
+  "specVersion": "1.0",
+  "automation": {
+    "enableAgents": true,
+    "enableAutoQA": true,
+    "enableAutoDeployment": false,
+    "deploymentGates": {
+      "beta": ["contract_signed"],
+      "staging": ["payment_verified"],
+      "production": ["payment_verified", "dns_verified"]
+    }
+  },
+  "integrations": {
+    "registry": "../client-projects-registry/clients.json",
+    "knowledgeBase": "../puiux-knowledge-base",
+    "agentTeams": "../puiux-agent-teams"
+  },
+  "artifacts": {
+    "outputDir": "outputs",
+    "formats": ["json", "md"],
+    "versioning": true
+  },
+  "notifications": {
+    "webhooks": [],
+    "channels": []
+  }
+}
