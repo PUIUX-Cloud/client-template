@@ -1,0 +1,72 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Validate client.json
+        run: |
+          echo "📋 Validating client.json..."
+          
+          if ! jq empty client.json 2>/dev/null; then
+            echo "❌ client.json is not valid JSON"
+            exit 1
+          fi
+          
+          # Check required fields
+          REQUIRED_FIELDS="id slug name tier pod stack domains.production gates.payment_verified gates.dns_verified"
+          
+          for field in $REQUIRED_FIELDS; do
+            VALUE=$(jq -r ".$field" client.json)
+            if [ "$VALUE" = "null" ]; then
+              echo "❌ Missing required field: $field"
+              exit 1
+            fi
+          done
+          
+          echo "✅ client.json is valid"
+      
+      - name: Check required files
+        run: |
+          echo "📋 Checking required files..."
+          
+          REQUIRED_FILES=(
+            "README.md"
+            "client.json"
+            ".github/workflows/deploy-staging.yml"
+            ".github/workflows/deploy-production.yml"
+            "docs/presales/lead-brief.md"
+            "docs/presales/proposal-acceptance.md"
+          )
+          
+          for file in "${REQUIRED_FILES[@]}"; do
+            if [ ! -f "$file" ]; then
+              echo "❌ Missing required file: $file"
+              exit 1
+            fi
+          done
+          
+          echo "✅ All required files exist"
+      
+      - name: CI Summary
+        run: |
+          echo "✅ CI checks passed"
+          echo ""
+          echo "Client: $(jq -r '.name' client.json)"
+          echo "Slug: $(jq -r '.slug' client.json)"
+          echo "Pod: $(jq -r '.pod' client.json)"
+          echo "Stack: $(jq -r '.stack' client.json)"
+          echo ""
+          echo "Gates:"
+          echo "  - payment_verified: $(jq -r '.gates.payment_verified' client.json)"
+          echo "  - dns_verified: $(jq -r '.gates.dns_verified' client.json)"

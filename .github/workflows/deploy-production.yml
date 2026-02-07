@@ -1,0 +1,156 @@
+name: Deploy to Production
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  validate-gates:
+    runs-on: ubuntu-latest
+    outputs:
+      payment_verified: ${{ steps.check_gates.outputs.payment_verified }}
+      dns_verified: ${{ steps.check_gates.outputs.dns_verified }}
+      gates_passed: ${{ steps.check_gates.outputs.gates_passed }}
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Check gates
+        id: check_gates
+        run: |
+          PAYMENT_VERIFIED=$(jq -r '.gates.payment_verified' client.json)
+          DNS_VERIFIED=$(jq -r '.gates.dns_verified' client.json)
+          
+          echo "payment_verified=$PAYMENT_VERIFIED" >> $GITHUB_OUTPUT
+          echo "dns_verified=$DNS_VERIFIED" >> $GITHUB_OUTPUT
+          
+          if [ "$PAYMENT_VERIFIED" = "true" ] && [ "$DNS_VERIFIED" = "true" ]; then
+            echo "gates_passed=true" >> $GITHUB_OUTPUT
+            echo "✅ All gates passed"
+          else
+            echo "gates_passed=false" >> $GITHUB_OUTPUT
+            echo "❌ Gates check failed:"
+            echo "   - payment_verified: $PAYMENT_VERIFIED"
+            echo "   - dns_verified: $DNS_VERIFIED"
+          fi
+  
+  deploy:
+    runs-on: ubuntu-latest
+    needs: validate-gates
+    if: needs.validate-gates.outputs.gates_passed == 'true'
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Read client config
+        id: config
+        run: |
+          SLUG=$(jq -r '.slug' client.json)
+          PROD_DOMAIN=$(jq -r '.domains.production' client.json)
+          STACK=$(jq -r '.stack' client.json)
+          
+          echo "slug=$SLUG" >> $GITHUB_OUTPUT
+          echo "prod_domain=$PROD_DOMAIN" >> $GITHUB_OUTPUT
+          echo "stack=$STACK" >> $GITHUB_OUTPUT
+      
+      - name: Check secrets
+        id: check_secrets
+        run: |
+          if [ -z "${{ secrets.SERVER_HOST }}" ] || [ -z "${{ secrets.SERVER_USER }}" ] || [ -z "${{ secrets.SSH_PRIVATE_KEY }}" ]; then
+            echo "secrets_exist=false" >> $GITHUB_OUTPUT
+            echo "⚠️ Deployment skipped: missing secrets (SERVER_HOST, SERVER_USER, SSH_PRIVATE_KEY)"
+          else
+            echo "secrets_exist=true" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Deploy to production
+        if: steps.check_secrets.outputs.secrets_exist == 'true'
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            SLUG=${{ steps.config.outputs.slug }}
+            STACK=${{ steps.config.outputs.stack }}
+            DOMAIN=${{ steps.config.outputs.prod_domain }}
+            
+            echo "🚀 Deploying $SLUG to PRODUCTION: $DOMAIN"
+            
+            # Backup before deploy
+            BACKUP_DIR="/var/backups/$SLUG/$(date +%Y%m%d-%H%M%S)"
+            mkdir -p $BACKUP_DIR
+            
+            cd /var/www/$DOMAIN || exit 1
+            
+            # Backup database
+            if [ "$STACK" = "laravel" ]; then
+              php artisan db:backup --path=$BACKUP_DIR
+            fi
+            
+            # Pull latest code
+            git pull origin main
+            
+            # Stack-specific deployment
+            if [ "$STACK" = "laravel" ]; then
+              composer install --no-dev --optimize-autoloader
+              php artisan migrate --force
+              php artisan config:cache
+              php artisan route:cache
+              php artisan view:cache
+              php artisan optimize
+              sudo systemctl reload php-fpm
+            elif [ "$STACK" = "node" ]; then
+              npm ci --production
+              npm run build
+              pm2 restart $SLUG-prod
+            elif [ "$STACK" = "wordpress" ]; then
+              wp core update
+              wp plugin update --all
+              wp cache flush
+            fi
+            
+            sudo systemctl reload nginx
+            
+            echo "✅ Deployed to https://$DOMAIN"
+      
+      - name: Smoke test
+        if: steps.check_secrets.outputs.secrets_exist == 'true'
+        run: |
+          DOMAIN=${{ steps.config.outputs.prod_domain }}
+          
+          echo "🔍 Running smoke test on https://$DOMAIN"
+          
+          HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" https://$DOMAIN)
+          
+          if [ "$HTTP_CODE" = "200" ] || [ "$HTTP_CODE" = "301" ] || [ "$HTTP_CODE" = "302" ]; then
+            echo "✅ Smoke test passed (HTTP $HTTP_CODE)"
+          else
+            echo "❌ Smoke test failed (HTTP $HTTP_CODE)"
+            exit 1
+          fi
+      
+      - name: Notify success
+        if: success()
+        run: |
+          echo "🎉 Production deployment successful!"
+          echo "   Domain: https://${{ steps.config.outputs.prod_domain }}"
+  
+  gate-blocked:
+    runs-on: ubuntu-latest
+    needs: validate-gates
+    if: needs.validate-gates.outputs.gates_passed != 'true'
+    
+    steps:
+      - name: Report blocked deployment
+        run: |
+          echo "❌ DEPLOYMENT BLOCKED - Gates not passed"
+          echo ""
+          echo "Required gates:"
+          echo "  - payment_verified: ${{ needs.validate-gates.outputs.payment_verified }} (required: true)"
+          echo "  - dns_verified: ${{ needs.validate-gates.outputs.dns_verified }} (required: true)"
+          echo ""
+          echo "Update client.json gates and push again to enable deployment."
+          exit 1

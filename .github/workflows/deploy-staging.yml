@@ -1,0 +1,82 @@
+name: Deploy to Staging
+
+on:
+  push:
+    branches: [develop]
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+      
+      - name: Read client config
+        id: config
+        run: |
+          SLUG=$(jq -r '.slug' client.json)
+          STAGING_DOMAIN=$(jq -r '.domains.staging' client.json)
+          STACK=$(jq -r '.stack' client.json)
+          
+          echo "slug=$SLUG" >> $GITHUB_OUTPUT
+          echo "staging_domain=$STAGING_DOMAIN" >> $GITHUB_OUTPUT
+          echo "stack=$STACK" >> $GITHUB_OUTPUT
+      
+      - name: Check secrets
+        id: check_secrets
+        run: |
+          if [ -z "${{ secrets.SERVER_HOST }}" ] || [ -z "${{ secrets.SERVER_USER }}" ] || [ -z "${{ secrets.SSH_PRIVATE_KEY }}" ]; then
+            echo "secrets_exist=false" >> $GITHUB_OUTPUT
+            echo "⚠️ Deployment skipped: missing secrets (SERVER_HOST, SERVER_USER, SSH_PRIVATE_KEY)"
+            echo "   Add secrets in GitHub repo settings to enable auto-deploy."
+          else
+            echo "secrets_exist=true" >> $GITHUB_OUTPUT
+          fi
+      
+      - name: Deploy to staging
+        if: steps.check_secrets.outputs.secrets_exist == 'true'
+        uses: appleboy/ssh-action@master
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            SLUG=${{ steps.config.outputs.slug }}
+            STACK=${{ steps.config.outputs.stack }}
+            DOMAIN=${{ steps.config.outputs.staging_domain }}
+            
+            echo "🚀 Deploying $SLUG to staging: $DOMAIN"
+            
+            cd /var/www/$DOMAIN || exit 1
+            git pull origin develop
+            
+            # Stack-specific commands
+            if [ "$STACK" = "laravel" ]; then
+              composer install --no-dev
+              php artisan migrate --force
+              php artisan config:cache
+              php artisan route:cache
+              php artisan view:cache
+              sudo systemctl reload php-fpm
+            elif [ "$STACK" = "node" ]; then
+              npm install
+              npm run build
+              pm2 restart $SLUG-staging
+            elif [ "$STACK" = "wordpress" ]; then
+              # WordPress update commands
+              wp core update
+              wp plugin update --all
+            fi
+            
+            sudo systemctl reload nginx
+            
+            echo "✅ Deployed to https://$DOMAIN"
+      
+      - name: Deployment status
+        run: |
+          if [ "${{ steps.check_secrets.outputs.secrets_exist }}" = "true" ]; then
+            echo "✅ Deployment completed successfully"
+          else
+            echo "⚠️ Deployment skipped - configure secrets to enable auto-deploy"
+          fi

@@ -1,0 +1,59 @@
+# Dependencies
+node_modules/
+vendor/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build
+/dist
+/build
+/public/build
+/public/hot
+/public/storage
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Cache
+.cache/
+*.cache
+
+# Temp
+/tmp
+/temp
+
+# WordPress specific (if applicable)
+wp-config.php
+.htaccess
+sitemap.xml
+sitemap.xml.gz
+
+# Laravel specific (if applicable)
+/storage/*.key
+/bootstrap/cache/*
+
+# Sensitive (NEVER commit)
+*.pem
+*.key
+*.crt
+*_rsa
+*_rsa.pub
+payment-proofs/*
+!payment-proofs/README.md

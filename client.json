@@ -1,0 +1,30 @@
+{
+  "id": "client-0000",
+  "slug": "demo-client",
+  "name": "Demo Client",
+  "tier": "beta",
+  "pod": "corporate",
+  "stack": "laravel",
+  "repo_visibility": "private",
+  "deployment_mode": "ssh",
+  "domains": {
+    "beta": "demo-client.puiux.cloud",
+    "staging": "staging.demo-client.puiux.cloud",
+    "production": "client-domain.com"
+  },
+  "gates": {
+    "payment_verified": false,
+    "dns_verified": false
+  },
+  "created": "2026-02-07",
+  "status": "active",
+  "limits": {
+    "storage_gb": 10,
+    "bandwidth_gb": 100,
+    "users": 50
+  },
+  "billing": {
+    "plan": "beta-free",
+    "invoices": []
+  }
+}
